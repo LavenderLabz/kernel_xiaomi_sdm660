@@ -7,6 +7,7 @@ DEVICE_NAME="Redmi Note 7"
 DEFCONFIG="vendor/xiaomi/lavender_defconfig"
 BAKASU_CONFIG="arch/arm64/configs/vendor/xiaomi/lavender_bakasu.config"
 SUSFS_CONFIG="arch/arm64/configs/vendor/xiaomi/lavender_susfs.config"
+DROIDSPACES_CONFIG="arch/arm64/configs/vendor/xiaomi/lavender_droidspaces.config"
 
 TC_DIR="$(pwd)/tc/clang-r596125"
 export PATH="$TC_DIR/bin:$PATH"
@@ -20,6 +21,7 @@ BAKASU_DIR="$(pwd)/KernelSU"
 
 BUILD_MODE="vanilla"
 BUILD_UNDERVOLT=0
+BUILD_DROIDSPACES=0
 CLEAN_BUILD=0
 REGEN_MODE=""
 ZIPNAME_PREFIX="SouthWest-NG-${DEVICE}-$(date '+%Y%m%d-%H%M')"
@@ -34,6 +36,9 @@ for arg in "$@"; do
             ;;
         --pure|--vanilla|--no-ksu)
             BUILD_MODE="vanilla"
+            ;;
+        --droidspaces|--droidspace|--ds)
+            BUILD_DROIDSPACES=1
             ;;
         --undervolt|--uv|-uv)
             BUILD_UNDERVOLT=1
@@ -51,6 +56,9 @@ for arg in "$@"; do
 done
 
 OUT_DIR="$OUT_ROOT/$BUILD_MODE"
+if [ "$BUILD_DROIDSPACES" -eq 1 ]; then
+    OUT_DIR="${OUT_DIR}-droidspaces"
+fi
 BOOT_DIR="$OUT_DIR/arch/arm64/boot"
 KERNEL_IMG="$BOOT_DIR/Image.gz-dtb"
 
@@ -86,6 +94,10 @@ case "$BUILD_MODE" in
         ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-Vanilla"
         ;;
 esac
+
+if [ "$BUILD_DROIDSPACES" -eq 1 ]; then
+    ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-Droidspaces"
+fi
 
 if [ "$BUILD_UNDERVOLT" -eq 1 ]; then
     ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-UV"
@@ -127,6 +139,12 @@ MAKE_ARGS=(
 
 mkdir -p "$OUT_DIR"
 make "${MAKE_ARGS[@]}" "$DEFCONFIG" || exit 1
+
+if [ "$BUILD_DROIDSPACES" -eq 1 ]; then
+    echo "[*] Applying Droidspaces kernel configuration..."
+    scripts/kconfig/merge_config.sh -m -O "$OUT_DIR" \
+        "$OUT_DIR/.config" "$DROIDSPACES_CONFIG" || exit 1
+fi
 
 if [[ "$BUILD_MODE" == "bakasu" || "$BUILD_MODE" == "susfs" ]]; then
     echo "[*] Fetching the latest BakaSU from main..."

@@ -7,18 +7,20 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'Select variant to build (Default builds all 6 variants in parallel)'
+        description: 'Select variant to build (Default builds all 8 variants in parallel)'
         required: true
         type: choice
-        default: 'ALL (Build all 6 variants)'
+        default: 'ALL (Build all 8 variants)'
         options:
-          - 'ALL (Build all 6 variants)'
+          - 'ALL (Build all 8 variants)'
           - 'Vanilla'
           - 'Vanilla-UV'
           - 'BakaSU'
           - 'BakaSU-UV'
           - 'SUSFS'
           - 'SUSFS-UV'
+          - 'SUSFS-Droidspaces'
+          - 'SUSFS-Droidspaces-UV'
 
 jobs:
   build:
@@ -40,13 +42,17 @@ jobs:
             flags: "--susfs"
           - name: "SUSFS-UV"
             flags: "--susfs --undervolt"
+          - name: "SUSFS-Droidspaces"
+            flags: "--susfs --droidspaces"
+          - name: "SUSFS-Droidspaces-UV"
+            flags: "--susfs --droidspaces --undervolt"
 
     steps:
       - name: Check if variant is selected
         id: filter
         run: |
           CHOICE="${{ inputs.variant }}"
-          if [ "$CHOICE" == "ALL (Build all 6 variants)" ] || [ "$CHOICE" == "${{ matrix.name }}" ]; then
+          if [ "$CHOICE" == "ALL (Build all 8 variants)" ] || [ "$CHOICE" == "${{ matrix.name }}" ]; then
             echo "run=true" >> $GITHUB_OUTPUT
           else
             echo "run=false" >> $GITHUB_OUTPUT
