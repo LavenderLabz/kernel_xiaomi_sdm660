@@ -13,39 +13,77 @@ AK3_REPO="https://github.com/LavenderLabz/AnyKernel3"
 AK3_BRANCH="master"
 AK3_DIR="$(pwd)/AnyKernel3"
 
-OUT_DIR="$(pwd)/out"
-BOOT_DIR="$OUT_DIR/arch/arm64/boot"
-KERNEL_IMG="$BOOT_DIR/Image.gz-dtb"
+OUT_ROOT="$(pwd)/out"
+BAKASU_DIR="$(pwd)/KernelSU"
 
-BUILD_KSU=0
+BUILD_MODE="vanilla"
 BUILD_UNDERVOLT=0
+CLEAN_BUILD=0
+REGEN_MODE=""
 ZIPNAME_PREFIX="SouthWest-NG-${DEVICE}-$(date '+%Y%m%d-%H%M')"
 
 for arg in "$@"; do
-    if [[ "$arg" == "--ksu" || "$arg" == "--bakasu" ]]; then
-        BUILD_KSU=1
-    elif [[ "$arg" == "--undervolt" || "$arg" == "--uv" || "$arg" == "-uv" ]]; then
-        BUILD_UNDERVOLT=1
-    elif [[ "$arg" == "--clean" || "$arg" == "-c" ]]; then
-        rm -rf out
-    elif [[ "$arg" == "--regen" || "$arg" == "-r" ]]; then
-        mkdir -p out
-        make O=out ARCH=arm64 "$DEFCONFIG" savedefconfig
-        cp out/defconfig "arch/arm64/configs/$DEFCONFIG"
-        exit 0
-    elif [[ "$arg" == "--regen-full" || "$arg" == "-rf" ]]; then
-        mkdir -p out
-        make O=out ARCH=arm64 "$DEFCONFIG"
-        cp out/.config "arch/arm64/configs/$DEFCONFIG"
-        exit 0
-    fi
+    case "$arg" in
+        --susfs)
+            BUILD_MODE="susfs"
+            ;;
+        --bakasu|--ksu)
+            BUILD_MODE="bakasu"
+            ;;
+        --pure|--vanilla|--no-ksu)
+            BUILD_MODE="vanilla"
+            ;;
+        --undervolt|--uv|-uv)
+            BUILD_UNDERVOLT=1
+            ;;
+        --clean|-c)
+            CLEAN_BUILD=1
+            ;;
+        --regen|-r)
+            REGEN_MODE="savedefconfig"
+            ;;
+        --regen-full|-rf)
+            REGEN_MODE="defconfig"
+            ;;
+    esac
 done
 
-if [ "$BUILD_KSU" -eq 1 ]; then
-    ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-BakaSU"
-else
-    ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-Vanilla"
+OUT_DIR="$OUT_ROOT/$BUILD_MODE"
+BOOT_DIR="$OUT_DIR/arch/arm64/boot"
+KERNEL_IMG="$BOOT_DIR/Image.gz-dtb"
+
+if [ "$CLEAN_BUILD" -eq 1 ]; then
+    rm -rf -- "$OUT_DIR"
 fi
+
+if [[ "$BUILD_MODE" == "vanilla" && -f "KernelSU/kernel/setup.sh" ]]; then
+    echo "[*] Removing BakaSU integration for Vanilla build..."
+    bash KernelSU/kernel/setup.sh --cleanup || exit 1
+fi
+
+if [[ "$REGEN_MODE" == "savedefconfig" ]]; then
+    mkdir -p "$OUT_DIR"
+    make O="$OUT_DIR" ARCH=arm64 "$DEFCONFIG" savedefconfig
+    cp "$OUT_DIR/defconfig" "arch/arm64/configs/$DEFCONFIG"
+    exit 0
+elif [[ "$REGEN_MODE" == "defconfig" ]]; then
+    mkdir -p "$OUT_DIR"
+    make O="$OUT_DIR" ARCH=arm64 "$DEFCONFIG"
+    cp "$OUT_DIR/.config" "arch/arm64/configs/$DEFCONFIG"
+    exit 0
+fi
+
+case "$BUILD_MODE" in
+    bakasu)
+        ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-BakaSU"
+        ;;
+    susfs)
+        ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-SUSFS"
+        ;;
+    *)
+        ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-Vanilla"
+        ;;
+esac
 
 if [ "$BUILD_UNDERVOLT" -eq 1 ]; then
     ZIPNAME_PREFIX="${ZIPNAME_PREFIX}-UV"
@@ -69,7 +107,7 @@ fi
 export KBUILD_COMPILER_STRING="$("$TC_DIR/bin/clang" --version | head -n 1)"
 
 MAKE_ARGS=(
-    O=out
+    O="$OUT_DIR"
     ARCH=arm64
     CC=clang
     LD=ld.lld
@@ -85,19 +123,43 @@ MAKE_ARGS=(
     LLVM_IAS=1
 )
 
-mkdir -p out
+mkdir -p "$OUT_DIR"
 make "${MAKE_ARGS[@]}" "$DEFCONFIG" || exit 1
 
-if [ "$BUILD_KSU" -eq 1 ]; then
-    echo "[*] Fetching BakaSU driver..."
-    curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash
+if [[ "$BUILD_MODE" == "bakasu" || "$BUILD_MODE" == "susfs" ]]; then
+    echo "[*] Fetching the latest BakaSU from main..."
+    if [[ -d "$BAKASU_DIR/.git" ]]; then
+        git -C "$BAKASU_DIR" stash push --include-untracked >/dev/null 2>&1 || exit 1
+        git -C "$BAKASU_DIR" fetch origin main || exit 1
+        git -C "$BAKASU_DIR" checkout -B main origin/main || exit 1
+    fi
+    curl -fsSL "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" | bash -s -- main
     echo "[*] Injecting KernelSU configs dynamically..."
-    echo "CONFIG_KSU=y" >> out/.config
-
-    echo "CONFIG_KSU_MANUAL_HOOK=y" >> out/.config
-    echo "# CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK is not set" >> out/.config
-    echo "# CONFIG_KSU_MANUAL_HOOK_AUTO_INITRC_HOOK is not set" >> out/.config
-    echo "# CONFIG_KSU_MANUAL_HOOK_AUTO_INPUT_HOOK is not set" >> out/.config
+    if [[ "$BUILD_MODE" == "susfs" ]]; then
+        scripts/config --file "$OUT_DIR/.config" \
+            --enable KSU \
+            --disable KSU_TRACEPOINT_HOOK \
+            --disable KSU_MANUAL_HOOK \
+            --enable KSU_SUSFS \
+            --enable KSU_SUSFS_SUS_PATH \
+            --enable KSU_SUSFS_SUS_MOUNT \
+            --enable KSU_SUSFS_SUS_KSTAT \
+            --enable KSU_SUSFS_SPOOF_UNAME \
+            --enable KSU_SUSFS_ENABLE_LOG \
+            --enable KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            --enable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            --enable KSU_SUSFS_OPEN_REDIRECT \
+            --enable KSU_SUSFS_SUS_MAP \
+            --enable KSU_SUSFS_PRIORITY_UID_FILTER
+    else
+        scripts/config --file "$OUT_DIR/.config" \
+            --enable KSU \
+            --disable KSU_SUSFS \
+            --enable KSU_MANUAL_HOOK \
+            --disable KSU_MANUAL_HOOK_AUTO_SETUID_HOOK \
+            --disable KSU_MANUAL_HOOK_AUTO_INITRC_HOOK \
+            --disable KSU_MANUAL_HOOK_AUTO_INPUT_HOOK
+    fi
 fi
 
 make "${MAKE_ARGS[@]}" olddefconfig || exit 1
@@ -112,7 +174,7 @@ rm -rf AnyKernel3
 git clone -q --depth=1 -b "$AK3_BRANCH" "$AK3_REPO" AnyKernel3 || exit 1
 
 cp "$KERNEL_IMG" AnyKernel3/Image.gz-dtb
-rm -rf out/arch/arm64/boot
+rm -rf "$OUT_DIR/arch/arm64/boot"
 
 cd AnyKernel3 || exit 1
 zip -r9 "../$ZIPNAME" * -x .git README.md "*placeholder*"
