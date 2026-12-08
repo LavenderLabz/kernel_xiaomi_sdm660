@@ -1777,6 +1777,14 @@ extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr,
 					     void *argv, void *envp, int *flags,
 					     int *retval);
+#elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_SUSFS) && \
+	!defined(CONFIG_KSU_TRACEPOINT_HOOK)
+__attribute__((hot))
+extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr,
+			       void *argv, void *envp, int *flags);
+__attribute__((hot))
+extern int ksu_handle_post_execveat(int *fd, struct filename **filename_ptr,
+				    void *argv, void *envp, int *flags, int *retval);
 #endif
 static int __do_execve_file(int fd, struct filename *filename,
 			    struct user_arg_ptr argv,
@@ -1804,6 +1812,10 @@ static int __do_execve_file(int fd, struct filename *filename,
 			is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
 	}
 orig_flow:
+#elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_SUSFS) && \
+	!defined(CONFIG_KSU_TRACEPOINT_HOOK)
+	if (filename)
+		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 #endif
 
 	/*
@@ -1950,6 +1962,11 @@ orig_flow:
 	task_numa_free(current, false);
 	free_bprm(bprm);
 	kfree(pathbuf);
+#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_SUSFS) && \
+	!defined(CONFIG_KSU_TRACEPOINT_HOOK)
+	if (filename)
+		ksu_handle_post_execveat(&fd, &filename, &argv, &envp, &flags, &retval);
+#endif
 	if (filename)
 		putname(filename);
 	if (displaced)
@@ -1978,6 +1995,11 @@ out_files:
 	if (displaced)
 		reset_files_struct(displaced);
 out_ret:
+#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_SUSFS) && \
+	!defined(CONFIG_KSU_TRACEPOINT_HOOK)
+	if (filename)
+		ksu_handle_post_execveat(&fd, &filename, &argv, &envp, &flags, &retval);
+#endif
 	if (filename)
 		putname(filename);
 	return retval;

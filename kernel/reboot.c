@@ -305,7 +305,7 @@ DEFINE_MUTEX(system_transition_mutex);
  *
  * reboot doesn't sync: do that yourself before calling this.
  */
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TRACEPOINT_HOOK)
 extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
 				 void __user **arg);
 #endif
@@ -320,6 +320,9 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 #ifdef CONFIG_KSU_SUSFS
 	if (system_state == SYSTEM_RUNNING)
 		ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
+#elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_SUSFS) && \
+	!defined(CONFIG_KSU_TRACEPOINT_HOOK)
+	ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
 #endif
 	/* We only trust the superuser with rebooting the system. */
 	if (!ns_capable(pid_ns->user_ns, CAP_SYS_BOOT))

@@ -631,7 +631,7 @@ SYSCALL_DEFINE1(setuid, uid_t, uid)
 }
 
 
-#ifdef CONFIG_KSU_SUSFS
+#if defined(CONFIG_KSU) && !defined(CONFIG_KSU_TRACEPOINT_HOOK)
 extern int ksu_handle_setresuid(uid_t ruid, uid_t euid, uid_t suid);
 #endif
 
@@ -663,6 +663,10 @@ long __sys_setresuid(uid_t ruid, uid_t euid, uid_t suid)
 #ifdef CONFIG_KSU_SUSFS
 	if (ksu_handle_setresuid(ruid, euid, suid))
 		pr_info("Something wrong with ksu_handle_setresuid()\n");
+#elif defined(CONFIG_KSU) && !defined(CONFIG_KSU_SUSFS) && \
+	!defined(CONFIG_KSU_TRACEPOINT_HOOK) && \
+	!defined(CONFIG_KSU_MANUAL_HOOK_AUTO_SETUID_HOOK)
+	(void)ksu_handle_setresuid(ruid, euid, suid);
 #endif
 
 	new = prepare_creds();
